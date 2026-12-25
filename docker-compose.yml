@@ -1,0 +1,419 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: bh-postgres
+    ports:
+      - "55433:5432"
+    environment:
+      POSTGRES_DB: bh_inventory_rates
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 233122
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  user-db-init:
+    image: postgres:17-alpine
+    container_name: bh-user-db-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: 233122
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        psql -h postgres -U postgres -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='bh_user'" | grep -q 1 || psql -h postgres -U postgres -d postgres -c "CREATE DATABASE bh_user"
+    restart: "no"
+
+  user-liquibase:
+    build:
+      context: ./bh-user-service
+      dockerfile: bh-database/Dockerfile
+    image: booking-hotel-user-liquibase:latest
+    container_name: bh-user-liquibase
+    depends_on:
+      postgres:
+        condition: service_healthy
+      user-db-init:
+        condition: service_completed_successfully
+    command:
+      - --url=jdbc:postgresql://postgres:5432/bh_user
+      - --username=postgres
+      - --password=233122
+      - --changeLogFile=changelog/db.changelog-master.yaml
+      - update
+
+  booking-db-init:
+    image: postgres:17-alpine
+    container_name: bh-booking-db-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: 233122
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        psql -h postgres -U postgres -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='bh_booking'" | grep -q 1 || psql -h postgres -U postgres -d postgres -c "CREATE DATABASE bh_booking"
+    restart: "no"
+
+  booking-liquibase:
+    build:
+      context: ./bh-booking-service
+      dockerfile: bh-database/Dockerfile
+    image: booking-hotel-booking-liquibase:latest
+    container_name: bh-booking-liquibase
+    depends_on:
+      postgres:
+        condition: service_healthy
+      booking-db-init:
+        condition: service_completed_successfully
+    command:
+      - --url=jdbc:postgresql://postgres:5432/bh_booking
+      - --username=postgres
+      - --password=233122
+      - --changeLogFile=changelog/db.changelog-master.yaml
+      - update
+
+  payment-db-init:
+    image: postgres:17-alpine
+    container_name: bh-payment-db-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: 233122
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        psql -h postgres -U postgres -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='bh_payment'" | grep -q 1 || psql -h postgres -U postgres -d postgres -c "CREATE DATABASE bh_payment"
+    restart: "no"
+
+  payment-liquibase:
+    build:
+      context: ./bh-payment-service
+      dockerfile: bh-database/Dockerfile
+    image: booking-hotel-payment-liquibase:latest
+    container_name: bh-payment-liquibase
+    depends_on:
+      postgres:
+        condition: service_healthy
+      payment-db-init:
+        condition: service_completed_successfully
+    command:
+      - --url=jdbc:postgresql://postgres:5432/bh_payment
+      - --username=postgres
+      - --password=233122
+      - --changeLogFile=changelog/db.changelog-master.yaml
+      - update
+
+  notification-db-init:
+    image: postgres:17-alpine
+    container_name: bh-notification-db-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: 233122
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        psql -h postgres -U postgres -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='bh_notification'" | grep -q 1 || psql -h postgres -U postgres -d postgres -c "CREATE DATABASE bh_notification"
+    restart: "no"
+
+  inventory-liquibase:
+    build:
+      context: ./bh-inventory-rates-service
+      dockerfile: bh-database/Dockerfile
+    image: booking-hotel-liquibase:latest
+    container_name: bh-liquibase
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command:
+      - --url=jdbc:postgresql://postgres:5432/bh_inventory_rates
+      - --username=postgres
+      - --password=233122
+      - --changeLogFile=changelog/db.changelog-master.yaml
+      - update
+
+  review-db-init:
+    image: postgres:17-alpine
+    container_name: bh-review-db-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: 233122
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        psql -h postgres -U postgres -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='bh_review'" | grep -q 1 || psql -h postgres -U postgres -d postgres -c "CREATE DATABASE bh_review"
+    restart: "no"
+
+  housekeeping-db-init:
+    image: postgres:17-alpine
+    container_name: bh-housekeeping-db-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: 233122
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        psql -h postgres -U postgres -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='bh_housekeeping'" | grep -q 1 || psql -h postgres -U postgres -d postgres -c "CREATE DATABASE bh_housekeeping"
+    restart: "no"
+
+  kafka:
+    image: apache/kafka:3.9.1
+    container_name: bh-kafka
+    ports:
+      - "9094:9094"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:9094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: bh-kafka-ui
+    depends_on:
+      kafka:
+        condition: service_started
+    ports:
+      - "8090:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "true"
+
+  inventory-service:
+    build:
+      context: ./bh-inventory-rates-service
+      dockerfile: Dockerfile
+    image: booking-hotel-inventory-service:latest
+    container_name: bh-inventory-rates-service
+    volumes:
+      - audit_keys:/app/audit-keys
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      inventory-liquibase:
+        condition: service_completed_successfully
+    ports:
+      - "8083:8082"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bh_inventory_rates
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 233122
+
+  booking-service:
+    build:
+      context: ./bh-booking-service
+      dockerfile: Dockerfile
+    image: booking-hotel-booking-service:latest
+    container_name: bh-booking-service
+    volumes:
+      - audit_keys:/app/audit-keys
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      booking-liquibase:
+        condition: service_completed_successfully
+    ports:
+      - "8084:8084"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bh_booking
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 233122
+      INVENTORY_SERVICE_URL: http://inventory-service:8082
+
+  payment-service:
+    build:
+      context: ./bh-payment-service
+      dockerfile: Dockerfile
+    image: booking-hotel-payment-service:latest
+    container_name: bh-payment-service
+    volumes:
+      - audit_keys:/app/audit-keys
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      payment-liquibase:
+        condition: service_completed_successfully
+    ports:
+      - "8085:8085"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PAYMENT_WEBHOOK_SECRET: mock-webhook-secret
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bh_payment
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 233122
+
+  user-service:
+    build:
+      context: ./bh-user-service
+      dockerfile: Dockerfile
+    image: booking-hotel-user-service:latest
+    container_name: bh-user-service
+    volumes:
+      - audit_keys:/app/audit-keys
+    depends_on:
+      postgres:
+        condition: service_healthy
+      user-liquibase:
+        condition: service_completed_successfully
+    ports:
+      - "8081:8081"
+    environment:
+      APP_JWT_SECRET: change-me-in-production-0123456789abcdef
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bh_user
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 233122
+
+  notification-service:
+    build:
+      context: ./bh-notification-service
+      dockerfile: Dockerfile
+    image: booking-hotel-notification-service:latest
+    container_name: bh-notification-service
+    volumes:
+      - audit_keys:/app/audit-keys
+    depends_on:
+      postgres:
+        condition: service_healthy
+      notification-db-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_started
+      user-service:
+        condition: service_started
+    ports:
+      - "8086:8086"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      USER_SERVICE_URL: http://user-service:8081
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bh_notification
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 233122
+
+  review-service:
+    build:
+      context: ./bh-review-service
+      dockerfile: Dockerfile
+    image: booking-hotel-review-service:latest
+    container_name: bh-review-service
+    volumes:
+      - audit_keys:/app/audit-keys
+    depends_on:
+      postgres:
+        condition: service_healthy
+      review-db-init:
+        condition: service_completed_successfully
+      booking-service:
+        condition: service_started
+    ports:
+      - "8087:8087"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bh_review
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 233122
+      BOOKING_SERVICE_URL: http://booking-service:8084
+
+  housekeeping-service:
+    build:
+      context: ./bh-housekeeping-service
+      dockerfile: Dockerfile
+    image: booking-hotel-housekeeping-service:latest
+    container_name: bh-housekeeping-service
+    volumes:
+      - audit_keys:/app/audit-keys
+    depends_on:
+      postgres:
+        condition: service_healthy
+      housekeeping-db-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_started
+    ports:
+      - "8088:8088"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/bh_housekeeping
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 233122
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+  frontend:
+    build:
+      context: ./bh-frontend
+      dockerfile: Dockerfile
+    image: booking-hotel-frontend:latest
+    container_name: bh-frontend
+    depends_on:
+      api-gateway:
+        condition: service_started
+    ports:
+      - "5173:80"
+    restart: unless-stopped
+
+  api-gateway:
+    build:
+      context: ./bh-api-gateway
+      dockerfile: Dockerfile
+    image: booking-hotel-api-gateway:latest
+    container_name: bh-api-gateway
+    depends_on:
+      user-service:
+        condition: service_started
+      inventory-service:
+        condition: service_started
+      booking-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+      review-service:
+        condition: service_started
+      housekeeping-service:
+        condition: service_started
+    ports:
+      - "8080:8080"
+    environment:
+      JWT_SECRET: change-me-in-production-0123456789abcdef
+      INVENTORY_SERVICE_URI: http://inventory-service:8082
+      BOOKING_SERVICE_URI: http://booking-service:8084
+      PAYMENT_SERVICE_URI: http://payment-service:8085
+      NOTIFICATION_SERVICE_URI: http://notification-service:8086
+      REVIEW_SERVICE_URI: http://review-service:8087
+      HOUSEKEEPING_SERVICE_URI: http://housekeeping-service:8088
+      USER_SERVICE_URI: http://user-service:8081
+
+volumes:
+  postgres_data:
+    name: booking-hotel_postgres_data
+  audit_keys:

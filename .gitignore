@@ -1,0 +1,7 @@
+# Service repositories are separate git repositories
+/bh-*/
+/audit-proof/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
